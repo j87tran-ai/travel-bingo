@@ -1,29 +1,48 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef } from "react"
 import Link from "next/link"
-import { BingoBoard as BoardType } from "../../lib/types"
-import { generateBoard, hasBingo } from "../../lib/bingo"
+import { BingoBoard as BoardType, BoardThemeId } from "../../lib/types"
+import { generateBoard, hasBingo, DEFAULT_BOARD_NAME, DEFAULT_THEME_ID } from "../../lib/bingo"
 import { saveBoard, loadBoard } from "../../lib/storage"
+import { BOARD_THEMES } from "../../lib/challenges"
 import BingoBoard from "../../components/BingoBoard"
+
+function migrateBoard(board: BoardType): BoardType {
+  return {
+    ...board,
+    name: board.name ?? DEFAULT_BOARD_NAME,
+    themeId: board.themeId ?? DEFAULT_THEME_ID,
+  }
+}
 
 export default function GamePage() {
   const [board, setBoard] = useState<BoardType | null>(null)
   const [bingo, setBingo] = useState(false)
   const [shareFeedback, setShareFeedback] = useState<string | null>(null)
+  const [isEditingName, setIsEditingName] = useState(false)
+  const [showNewBoardModal, setShowNewBoardModal] = useState(false)
+  const [newBoardName, setNewBoardName] = useState(DEFAULT_BOARD_NAME)
+  const [newBoardThemeId, setNewBoardThemeId] = useState<BoardThemeId>(DEFAULT_THEME_ID)
+  const nameInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     const existing = loadBoard()
-
     if (existing) {
-      setBoard(existing)
-      setBingo(hasBingo(existing.tiles))
+      const migrated = migrateBoard(existing)
+      setBoard(migrated)
+      setBingo(hasBingo(migrated.tiles))
+      if (existing !== migrated) saveBoard(migrated)
     } else {
-      const newBoard = generateBoard()
+      const newBoard = generateBoard(DEFAULT_THEME_ID, DEFAULT_BOARD_NAME)
       setBoard(newBoard)
       saveBoard(newBoard)
     }
   }, [])
+
+  useEffect(() => {
+    if (isEditingName && nameInputRef.current) nameInputRef.current.focus()
+  }, [isEditingName])
 
   function toggleTile(id: string) {
     if (!board) return
@@ -42,11 +61,27 @@ export default function GamePage() {
     setBingo(hasBingo(updatedTiles))
   }
 
-  function newBoard() {
-    const board = generateBoard()
-    setBoard(board)
+  function openNewBoardModal() {
+    setNewBoardName(board?.name ?? DEFAULT_BOARD_NAME)
+    setNewBoardThemeId(board?.themeId ?? DEFAULT_THEME_ID)
+    setShowNewBoardModal(true)
+  }
+
+  function confirmNewBoard() {
+    const nextBoard = generateBoard(newBoardThemeId, newBoardName.trim() || DEFAULT_BOARD_NAME)
+    setBoard(nextBoard)
     setBingo(false)
-    saveBoard(board)
+    saveBoard(nextBoard)
+    setShowNewBoardModal(false)
+  }
+
+  function renameBoard(newName: string) {
+    if (!board) return
+    const trimmed = newName.trim() || DEFAULT_BOARD_NAME
+    const updated = { ...board, name: trimmed }
+    setBoard(updated)
+    saveBoard(updated)
+    setIsEditingName(false)
   }
 
   function resetBoard() {
@@ -68,15 +103,16 @@ export default function GamePage() {
     const completedCount = board.tiles.filter((t) => t.completed).length
     const gameUrl =
       typeof window !== "undefined" ? `${window.location.origin}/game` : ""
+    const title = board.name || "Travel Bingo"
     const text = bingo
-      ? `🎉 I got BINGO on Travel Bingo! ${completedCount}/25 completed. Play too: ${gameUrl}`
-      : `I'm playing Travel Bingo! ${completedCount}/25 completed. Play too: ${gameUrl}`
+      ? `🎉 I got BINGO on ${title}! ${completedCount}/25 completed. Play too: ${gameUrl}`
+      : `I'm playing ${title}! ${completedCount}/25 completed. Play too: ${gameUrl}`
 
     setShareFeedback(null)
     try {
       if (typeof navigator !== "undefined" && navigator.share) {
         await navigator.share({
-          title: "My Travel Bingo Card",
+          title: board.name ? `My ${board.name}` : "My Travel Bingo Card",
           text,
           url: gameUrl,
         })
@@ -164,6 +200,36 @@ export default function GamePage() {
           </span>
         </h1>
 
+        {/* Editable board name + theme badge */}
+        <div className="flex flex-col items-center gap-1">
+          {isEditingName ? (
+            <input
+              ref={nameInputRef}
+              type="text"
+              value={board.name}
+              onChange={(e) => setBoard((b) => (b ? { ...b, name: e.target.value } : b))}
+              onBlur={() => renameBoard(board.name)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.currentTarget.blur()
+                }
+              }}
+              className="text-lg font-semibold text-stone-700 dark:text-stone-200 bg-white/80 dark:bg-stone-800/80 border-2 border-emerald-400 dark:border-emerald-500 rounded-lg px-3 py-1.5 text-center min-w-[12rem] focus:outline-none focus:ring-2 focus:ring-emerald-400"
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsEditingName(true)}
+              className="text-lg font-semibold text-stone-700 dark:text-stone-200 hover:text-emerald-600 dark:hover:text-emerald-400 transition underline-offset-2 hover:underline"
+            >
+              {board.name}
+            </button>
+          )}
+          <span className="text-xs text-stone-500 dark:text-stone-400">
+            {BOARD_THEMES.find((t) => t.id === board.themeId)?.label ?? board.themeId}
+          </span>
+        </div>
+
         {bingo && (
           <div className="w-full max-w-md rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 dark:from-emerald-600 dark:to-teal-600 text-white text-center py-4 px-6 font-semibold text-lg shadow-lg shadow-emerald-500/25">
             🎉 BINGO! 🎉
@@ -181,7 +247,7 @@ export default function GamePage() {
               Reset
             </button>
             <button
-              onClick={newBoard}
+              onClick={openNewBoardModal}
               className="px-6 py-2.5 rounded-xl font-semibold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 dark:from-emerald-500 dark:to-teal-500 dark:hover:from-emerald-600 dark:hover:to-teal-600 shadow-lg shadow-emerald-500/25 hover:shadow-emerald-500/40 transition"
               style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
             >
@@ -202,6 +268,71 @@ export default function GamePage() {
           )}
         </div>
       </div>
+
+      {/* New Board modal */}
+      {showNewBoardModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50"
+          onClick={() => setShowNewBoardModal(false)}
+        >
+          <div
+            className="bg-white dark:bg-stone-800 rounded-2xl shadow-xl max-w-sm w-full p-6 flex flex-col gap-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="text-xl font-bold text-stone-800 dark:text-stone-100">
+              New board
+            </h2>
+            <div>
+              <label className="block text-sm font-medium text-stone-600 dark:text-stone-400 mb-1">
+                Board name
+              </label>
+              <input
+                type="text"
+                value={newBoardName}
+                onChange={(e) => setNewBoardName(e.target.value)}
+                placeholder={DEFAULT_BOARD_NAME}
+                className="w-full px-4 py-2 rounded-xl border-2 border-stone-200 dark:border-stone-600 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-100 focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-stone-600 dark:text-stone-400 mb-1">
+                Theme
+              </label>
+              <select
+                value={newBoardThemeId}
+                onChange={(e) => setNewBoardThemeId(e.target.value as BoardThemeId)}
+                className="w-full px-4 py-2 rounded-xl border-2 border-stone-200 dark:border-stone-600 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-100 focus:outline-none focus:border-emerald-500"
+              >
+                {BOARD_THEMES.map((theme) => (
+                  <option key={theme.id} value={theme.id}>
+                    {theme.label}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
+                {BOARD_THEMES.find((t) => t.id === newBoardThemeId)?.description}
+              </p>
+            </div>
+            <div className="flex gap-2 mt-2">
+              <button
+                type="button"
+                onClick={() => setShowNewBoardModal(false)}
+                className="flex-1 py-2.5 rounded-xl font-medium bg-stone-200 dark:bg-stone-700 text-stone-800 dark:text-stone-200 hover:bg-stone-300 dark:hover:bg-stone-600 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmNewBoard}
+                className="flex-1 py-2.5 rounded-xl font-semibold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 transition"
+                style={{ fontFamily: "var(--font-geist-sans), sans-serif" }}
+              >
+                Create
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   )
 }

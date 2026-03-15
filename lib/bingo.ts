@@ -1,12 +1,19 @@
-import { BingoBoard, BingoTile } from "./types"
-import { travelChallenges } from "./challenges"
+import { BingoBoard, BingoTile, BoardThemeId } from "./types"
+import { getChallengesForTheme } from "./challenges"
 
 function shuffleArray<T>(array: T[]): T[] {
   return [...array].sort(() => Math.random() - 0.5)
 }
 
-export function generateBoard(): BingoBoard {
-  const shuffled = shuffleArray(travelChallenges)
+const DEFAULT_BOARD_NAME = "My Bingo"
+const DEFAULT_THEME_ID: BoardThemeId = "general"
+
+export function generateBoard(
+  themeId: BoardThemeId = DEFAULT_THEME_ID,
+  name: string = DEFAULT_BOARD_NAME
+): BingoBoard {
+  const challenges = getChallengesForTheme(themeId)
+  const shuffled = shuffleArray(challenges)
 
   const tiles: BingoTile[] = []
 
@@ -39,10 +46,14 @@ export function generateBoard(): BingoBoard {
 
   return {
     id: crypto.randomUUID(),
+    name,
+    themeId,
     tiles,
     createdAt: Date.now(),
   }
 }
+
+export { DEFAULT_BOARD_NAME, DEFAULT_THEME_ID }
 
 export function hasBingo(tiles: BingoTile[]): boolean {
   const grid: boolean[][] = []
