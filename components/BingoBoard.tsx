@@ -8,7 +8,7 @@ type Props = {
 
 export default function BingoBoard({ board, onTileClick }: Props) {
   return (
-    <div className="grid grid-cols-5 gap-2 max-w-md mx-auto">
+    <div className="grid grid-cols-5 grid-rows-5 gap-2.5 aspect-square w-full max-w-sm mx-auto">
       {board.tiles.map((tile) => (
         <BingoTile
           key={tile.id}
